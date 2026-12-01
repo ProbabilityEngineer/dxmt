@@ -1383,17 +1383,22 @@ present_log_note(id<MTLDrawable> drawable) {
 }
 
 static void
-present_log_watch(id<MTLDrawable> drawable) {
+present_log_watch(id<MTLDrawable> drawable, double after) {
   if (!present_log_on())
     return;
+  if (after > 0) {
+    atomic_fetch_add(&present_log_after_calls, 1);
+    atomic_store(&present_log_after, after);
+  } else {
+    atomic_fetch_add(&present_log_plain_calls, 1);
+  }
   [drawable addPresentedHandler:^(id<MTLDrawable> d) { present_log_note(d); }];
 }
 
 static NTSTATUS
 _MTLCommandBuffer_presentDrawable(void *obj) {
   struct unixcall_generic_obj_obj_noret *params = obj;
-  present_log_watch((id<MTLDrawable>)params->arg);
-  atomic_fetch_add(&present_log_plain_calls, 1);
+  present_log_watch((id<MTLDrawable>)params->arg, 0);
   [(id<MTLCommandBuffer>)params->handle presentDrawable:(id<MTLDrawable>)params->arg];
   return STATUS_SUCCESS;
 }
@@ -1401,9 +1406,7 @@ _MTLCommandBuffer_presentDrawable(void *obj) {
 static NTSTATUS
 _MTLCommandBuffer_presentDrawableAfterMinimumDuration(void *obj) {
   struct unixcall_generic_obj_obj_double_noret *params = obj;
-  present_log_watch((id<MTLDrawable>)params->arg0);
-  atomic_fetch_add(&present_log_after_calls, 1);
-  atomic_store(&present_log_after, params->arg1);
+  present_log_watch((id<MTLDrawable>)params->arg0, params->arg1);
   [(id<MTLCommandBuffer>)params->handle presentDrawable:(id<MTLDrawable>)params->arg0
                                    afterMinimumDuration:params->arg1];
   return STATUS_SUCCESS;
