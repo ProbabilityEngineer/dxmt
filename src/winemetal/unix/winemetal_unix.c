@@ -1300,9 +1300,100 @@ _MTLBuffer_didModifyRange(void *obj) {
   return STATUS_SUCCESS;
 }
 
+/* Present timing log (VRR diagnosis): when DXMT_PRESENT_LOG names a file (a macOS path), every drawable records the time it
+ * actually reached the screen (MTLDrawable.presentedTime), and every 5 s one line gives the spread of the intervals between
+ * them. On a 48-60 Hz Adaptive-Sync display, VRR shows intervals anywhere from 16.7 to 20.8 ms; a fixed 60 Hz shows only
+ * multiples of 16.7 ms (16.7, 33.3). Unset: no handler is added and nothing changes. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <pthread.h>
+#include <unistd.h>
+
+static int present_log_state; /* 0 unknown, 1 on, -1 off */
+static pthread_mutex_t present_log_lock = PTHREAD_MUTEX_INITIALIZER;
+static FILE *present_log_file;
+static double present_log_last, present_log_window;
+static unsigned present_log_frames, present_log_dropped, present_log_sync_on, present_log_sync_off;
+static unsigned present_log_buckets[9];
+static double present_log_sum, present_log_min, present_log_max;
+static _Atomic(double) present_log_after;
+static _Atomic unsigned present_log_after_calls, present_log_plain_calls;
+
+static const double present_log_edges[8] = {15.0, 16.2, 17.2, 19.0, 20.4, 21.2, 30.0, 36.0};
+static const char *const present_log_names[9] = {"<15", "15-16.2", "16.2-17.2(60Hz)", "17.2-19", "19-20.4",
+                                                 "20.4-21.2(48Hz)", "21.2-30", "30-36(2x60Hz)", ">36"};
+
+static int
+present_log_on(void) {
+  if (present_log_state)
+    return present_log_state > 0;
+  pthread_mutex_lock(&present_log_lock);
+  if (!present_log_state) {
+    const char *path = getenv("DXMT_PRESENT_LOG");
+    present_log_file = path && *path ? fopen(path, "a") : NULL;
+    present_log_state = present_log_file ? 1 : -1;
+    if (present_log_file) {
+      fprintf(present_log_file, "dxmt present log: on (pid %d). Intervals are between drawables' presentedTime.\n", getpid());
+      fflush(present_log_file);
+    }
+  }
+  pthread_mutex_unlock(&present_log_lock);
+  return present_log_state > 0;
+}
+
+static void
+present_log_note(id<MTLDrawable> drawable) {
+  const double at = drawable.presentedTime;
+  const BOOL sync = [(id)drawable respondsToSelector:@selector(layer)] ? ((id<CAMetalDrawable>)drawable).layer.displaySyncEnabled : NO;
+  pthread_mutex_lock(&present_log_lock);
+  if (sync) present_log_sync_on++; else present_log_sync_off++;
+  if (at <= 0) {
+    present_log_dropped++;
+  } else {
+    if (present_log_last > 0 && at > present_log_last) {
+      const double ms = (at - present_log_last) * 1000.0;
+      unsigned i = 0;
+      while (i < 8 && ms >= present_log_edges[i]) i++;
+      present_log_buckets[i]++;
+      present_log_sum += ms;
+      if (!present_log_frames || ms < present_log_min) present_log_min = ms;
+      if (!present_log_frames || ms > present_log_max) present_log_max = ms;
+      present_log_frames++;
+    }
+    present_log_last = at;
+    if (present_log_window <= 0) present_log_window = at;
+    if (at - present_log_window >= 5.0) {
+      fprintf(present_log_file, "present 5s: shown=%u dropped=%u displaySync on=%u off=%u calls: afterMinimumDuration=%u (last %.2f ms) plain=%u; "
+              "interval ms mean %.2f min %.2f max %.2f; spread:",
+              present_log_frames, present_log_dropped, present_log_sync_on, present_log_sync_off,
+              atomic_exchange(&present_log_after_calls, 0), atomic_load(&present_log_after) * 1000.0,
+              atomic_exchange(&present_log_plain_calls, 0),
+              present_log_frames ? present_log_sum / present_log_frames : 0.0, present_log_min, present_log_max);
+      for (unsigned b = 0; b < 9; b++)
+        if (present_log_buckets[b]) fprintf(present_log_file, " %s=%u", present_log_names[b], present_log_buckets[b]);
+      fprintf(present_log_file, "\n");
+      fflush(present_log_file);
+      present_log_window = at;
+      present_log_frames = present_log_dropped = present_log_sync_on = present_log_sync_off = 0;
+      present_log_sum = present_log_min = present_log_max = 0;
+      for (unsigned b = 0; b < 9; b++) present_log_buckets[b] = 0;
+    }
+  }
+  pthread_mutex_unlock(&present_log_lock);
+}
+
+static void
+present_log_watch(id<MTLDrawable> drawable) {
+  if (!present_log_on())
+    return;
+  [drawable addPresentedHandler:^(id<MTLDrawable> d) { present_log_note(d); }];
+}
+
 static NTSTATUS
 _MTLCommandBuffer_presentDrawable(void *obj) {
   struct unixcall_generic_obj_obj_noret *params = obj;
+  present_log_watch((id<MTLDrawable>)params->arg);
+  atomic_fetch_add(&present_log_plain_calls, 1);
   [(id<MTLCommandBuffer>)params->handle presentDrawable:(id<MTLDrawable>)params->arg];
   return STATUS_SUCCESS;
 }
@@ -1310,6 +1401,9 @@ _MTLCommandBuffer_presentDrawable(void *obj) {
 static NTSTATUS
 _MTLCommandBuffer_presentDrawableAfterMinimumDuration(void *obj) {
   struct unixcall_generic_obj_obj_double_noret *params = obj;
+  present_log_watch((id<MTLDrawable>)params->arg0);
+  atomic_fetch_add(&present_log_after_calls, 1);
+  atomic_store(&present_log_after, params->arg1);
   [(id<MTLCommandBuffer>)params->handle presentDrawable:(id<MTLDrawable>)params->arg0
                                    afterMinimumDuration:params->arg1];
   return STATUS_SUCCESS;
