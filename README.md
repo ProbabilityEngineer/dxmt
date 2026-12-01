@@ -16,6 +16,16 @@
 >   render size).
 > - The write-mask fix is **reported** as a private feature, so ED Unofficial
 >   Patch for Mac can switch its own workaround off.
+> - **Variable refresh rate (VRR):** with the game's VSync on, frames are
+>   presented in step with the display, so an Adaptive-Sync or ProMotion
+>   display varies its refresh rate with the frame rate (stock DXMT never
+>   does). With VSync off, frames show at once, as in stock DXMT. VRR works
+>   only inside the display's range (48-60 or 48-120 Hz on many external
+>   monitors), with HDR on or off. Override in `dxmt.conf` with
+>   `dxmt.displaySync = True` or `False` (default `Auto`).
+> - **Present timing log** (diagnostic, off unless asked for): set
+>   `DXMT_PRESENT_LOG` to a macOS file path in the bottle's environment, and
+>   every 5 s a line gives the gaps between frames reaching the screen.
 >
 > Releases are tagged `elite-mac-vX.Y.Z`, matching the ED Unofficial Patch
 > for Mac release (`macos-vX.Y.Z`) they were built for. Install instructions
