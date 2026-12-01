@@ -1,7 +1,6 @@
 
 #include <algorithm>
 #include "Metal.hpp"
-#include "config/config.hpp"
 #include "dxmt_format.hpp"
 #include "dxmt_presenter.hpp"
 #include "util_likely.hpp"
@@ -17,10 +16,9 @@ Presenter::Presenter(WMT::Device device, WMT::MetalLayer layer, InternalCommandL
   layer_.getProps(layer_props_);
   layer_props_.device = device;
   layer_props_.opaque = true;
-  // dxmt.displaySync (default off, unchanged): present in step with the display. On an Adaptive-Sync display, macOS
-  // varies the refresh rate only for a layer that syncs to it; with sync off, drawables show at once (tearing allowed) and
-  // the display keeps its fixed rate. A test for VRR on a 48-60 Hz monitor, with the game's VSync on.
-  layer_props_.display_sync_enabled = Config::getInstance().getOption<bool>("dxmt.displaySync", false);
+  // Off until the first Present says otherwise: the swapchain turns display sync on for a VSync'd present (see
+  // changeDisplaySync and dxmt.displaySync).
+  layer_props_.display_sync_enabled = false;
   layer_props_.framebuffer_only = false; // how strangely setting it true results in worse performance
   layer_props_.contents_scale = layer_props_.contents_scale * scale_factor;
 
@@ -56,6 +54,17 @@ Presenter::changeLayerProperties(
   else
     layer_.setProps(layer_props_);
   return should_invalidated;
+}
+
+bool
+Presenter::changeDisplaySync(bool enabled) {
+  if (layer_props_.display_sync_enabled == enabled)
+    return false;
+  layer_props_.display_sync_enabled = enabled;
+  // Applied by the next synchronizeLayerProperties, like any other deferred layer change: it waits for the frames in
+  // flight before the layer changes. A VSync toggle is rare, so the wait is too.
+  pso_valid.clear();
+  return true;
 }
 
 bool

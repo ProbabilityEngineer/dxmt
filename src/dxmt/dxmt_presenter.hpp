@@ -35,6 +35,10 @@ public:
 
   bool changeLayerColorSpace(WMTColorSpace colorspace);
 
+  /* On an Adaptive-Sync (VRR) display macOS varies the refresh rate only for a layer in display sync; with it off,
+     drawables show at once (tearing allowed) at the display's fixed rate. Returns whether it changed. */
+  bool changeDisplaySync(bool enabled);
+
   void changeHDRMetadata(const WMTHDRMetadata *metadata);
 
   void changeGammaRamp(const DXMTGammaRamp *gamma_ramp);
