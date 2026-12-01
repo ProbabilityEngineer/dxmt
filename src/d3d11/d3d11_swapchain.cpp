@@ -1055,7 +1055,10 @@ public:
   HRESULT STDMETHODCALLTYPE SetHDRMetaData(DXGI_HDR_METADATA_TYPE Type,
                                            UINT Size,
                                            void *pMetaData) override {
-                                            return S_OK;
+    // The metadata reaches the presenter (upstream returned S_OK here first, so it was dropped and the BT.2408 EETF in
+    // fs_present_quad never ran): content brighter than the display is then mapped to it with the channels kept in proportion.
+    // Without it macOS fitted the overrange PQ itself, channel by channel, and bright saturated colours went white (a green
+    // hologram's rim, a sun's gold; ED Unofficial Patch for Mac, 2026-12-01).
     if (Type == DXGI_HDR_METADATA_TYPE_NONE) {
       presenter->changeHDRMetadata(nullptr);
       return S_OK;
