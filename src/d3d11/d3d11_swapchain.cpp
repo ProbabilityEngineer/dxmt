@@ -2,6 +2,7 @@
 #include "com/com_guid.hpp"
 #include "config/config.hpp"
 #include "d3d11_private.h"
+#include "d3d11_interfaces.hpp"
 #include "dxgi_interfaces.h"
 #include "dxgi_object.hpp"
 #include "dxgi_output.hpp"
@@ -781,6 +782,15 @@ public:
                                display_sync_override_ >= 0 ? " (held by dxmt.displaySync)" : " (follows VSync)",
                                ", SyncInterval ", SyncInterval));
 
+    {
+      // The client's reference white for the HDR metadata path's EETF (private; see MTL_FEATURE_PRIVATE_HDR_REFERENCE_WHITE).
+      float reference_white = 0;
+      UINT size = sizeof(reference_white);
+      if (FAILED(GetPrivateData(DXMT_PRIVATE_DATA_HDR_REFERENCE_WHITE, &size, &reference_white)) || size != sizeof(reference_white))
+        reference_white = 0;
+      presenter->changeReferenceWhite(reference_white);
+    }
+
     double vsync_duration =
         std::max(SyncInterval * 1.0 /
                      (preferred_max_frame_rate ? preferred_max_frame_rate
@@ -1055,7 +1065,10 @@ public:
   HRESULT STDMETHODCALLTYPE SetHDRMetaData(DXGI_HDR_METADATA_TYPE Type,
                                            UINT Size,
                                            void *pMetaData) override {
-                                            return S_OK;
+    // The metadata reaches the presenter (upstream returned S_OK here first, so it was dropped and the BT.2408 EETF in
+    // fs_present_quad never ran): content brighter than the display is then mapped to it with the channels kept in proportion.
+    // Without it macOS fitted the overrange PQ itself, channel by channel, and bright saturated colours went white (a green
+    // hologram's rim, a sun's gold; ED Unofficial Patch for Mac, 2026-12-01).
     if (Type == DXGI_HDR_METADATA_TYPE_NONE) {
       presenter->changeHDRMetadata(nullptr);
       return S_OK;

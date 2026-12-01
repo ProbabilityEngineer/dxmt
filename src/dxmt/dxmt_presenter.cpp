@@ -144,6 +144,7 @@ Presenter::synchronizeLayerProperties() {
   metadata.edr_scale = 1.0;
   metadata.max_content_luminance = 10000;
   metadata.max_display_luminance = display_edr_value_.maximum_potential_edr_color_component_value * 100;
+  metadata.reference_white = reference_white_;
 
   if (is_hdr) {
     metadata.edr_scale = display_edr_value_.maximum_edr_color_component_value /
