@@ -2,6 +2,7 @@
 #include "com/com_guid.hpp"
 #include "config/config.hpp"
 #include "d3d11_private.h"
+#include "d3d11_interfaces.hpp"
 #include "dxgi_interfaces.h"
 #include "dxgi_object.hpp"
 #include "dxgi_output.hpp"
@@ -780,6 +781,15 @@ public:
       Logger::info(str::format("Present: display sync ", display_sync ? "on" : "off",
                                display_sync_override_ >= 0 ? " (held by dxmt.displaySync)" : " (follows VSync)",
                                ", SyncInterval ", SyncInterval));
+
+    {
+      // The client's reference white for the HDR metadata path's EETF (private; see MTL_FEATURE_PRIVATE_HDR_REFERENCE_WHITE).
+      float reference_white = 0;
+      UINT size = sizeof(reference_white);
+      if (FAILED(GetPrivateData(DXMT_PRIVATE_DATA_HDR_REFERENCE_WHITE, &size, &reference_white)) || size != sizeof(reference_white))
+        reference_white = 0;
+      presenter->changeReferenceWhite(reference_white);
+    }
 
     double vsync_duration =
         std::max(SyncInterval * 1.0 /

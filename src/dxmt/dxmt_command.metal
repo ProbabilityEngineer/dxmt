@@ -275,14 +275,19 @@ float3 pq_to_linear(float3 norm) {
   return 10000 * pow(abs(max(pow(norm, 1.0 / PQ_M2) -PQ_C1, 0.0f) / (PQ_C2 - PQ_C3 * pow(abs(norm), 1.0f / PQ_M2))), 1.0f / PQ_M1 );
 }
 
-// See BT.2408 Annex 5
-float EETF(float E, float Lw, float Lb, float Lmax, float Lmin) {
+// See BT.2408 Annex 5. Lref (nits, private to the ProbabilityEngineer fork): the knee is never below the content's reference
+// white, capped at 90% of the display's peak, so a client's scene and UI white stay as they are (BT.2408: reference white is
+// kept) and only what is brighter is fitted. 0: the standard knee, 1.5 x max_lum - 0.5, which for a 4000-nit master on a
+// 446-nit display starts near 144 nits and dims white.
+float EETF(float E, float Lw, float Lb, float Lmax, float Lmin, float Lref) {
   float pq_Lb = linear_to_pq(Lb);
   float pqdiff_LwLb = linear_to_pq(Lw) - pq_Lb;
   float min_lum = (linear_to_pq(Lmin) - pq_Lb) / pqdiff_LwLb;
   float max_lum = (linear_to_pq(Lmax) - pq_Lb) / pqdiff_LwLb;
   E = (E - pq_Lb) / pqdiff_LwLb;
   float KS = 1.5 * max_lum - 0.5;
+  if (Lref > 0 && max_lum < 1)
+    KS = max(KS, (linear_to_pq(min(Lref, 0.9 * Lmax)) - pq_Lb) / pqdiff_LwLb);
   float b = min_lum;
   if (E >= KS) {
     float T = (E - KS) /  (1 - KS);
@@ -311,6 +316,7 @@ struct DXMTPresentMetadata {
   float edr_scale;
   float max_content_luminance;
   float max_display_luminance;
+  float reference_white;
 };
 
 float3 to_srgb(float3 linear) {
@@ -360,7 +366,7 @@ float3 to_srgb(float3 linear) {
     float maxLinear = max3(clamped.x, clamped.y, clamped.z);
     if (maxLinear > 0) {
       float maxRGB = linear_to_pq(maxLinear);
-      float maxRGB2 = EETF(maxRGB, max_content_luminance, 0, max_display_luminance, 0);
+      float maxRGB2 = EETF(maxRGB, max_content_luminance, 0, max_display_luminance, 0, meta.reference_white);
       output_rgb = pq_to_linear(maxRGB2) / maxLinear * clamped;
     } else {
       output_rgb = float3(0);

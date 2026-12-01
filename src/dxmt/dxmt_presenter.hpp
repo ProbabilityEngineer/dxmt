@@ -12,6 +12,7 @@ struct DXMTPresentMetadata {
   float edr_scale;
   float max_content_luminance;
   float max_display_luminance;
+  float reference_white; // nits; the EETF's knee is never below it (capped at 90% of the display). 0: the standard knee
 };
 
 constexpr uint32_t DXMT_GAMMA_CP_COUNT = 1024;
@@ -40,6 +41,10 @@ public:
   bool changeDisplaySync(bool enabled);
 
   void changeHDRMetadata(const WMTHDRMetadata *metadata);
+
+  /* Private (ProbabilityEngineer fork): the content's reference white in nits (a client's scene and UI white), so the HDR
+     metadata path's EETF leaves everything up to it as it is. 0: the standard BT.2390 knee. A uniform: no pipeline change. */
+  void changeReferenceWhite(float nits) { reference_white_ = nits > 0 ? nits : 0; }
 
   void changeGammaRamp(const DXMTGammaRamp *gamma_ramp);
 
@@ -86,6 +91,7 @@ private:
   WMTColorSpace colorspace_ = WMTColorSpaceSRGB;
   WMTHDRMetadata hdr_metadata_;
   bool has_hdr_metadata_ = false;
+  float reference_white_ = 0;
   WMTPixelFormat source_format_ = WMTPixelFormatInvalid;
   uint64_t display_setting_version_ = 0;
   WMTColorSpace display_colorspace_ = WMTColorSpaceSRGB;
