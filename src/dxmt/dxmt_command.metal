@@ -353,16 +353,18 @@ float3 to_srgb(float3 linear) {
   if (present_with_hdr_metadata) {
     // tone mapping: BT.2408 EETF + maxRGB
     float max_content_luminance = meta.max_content_luminance;
-    float min_content_luminance = 1; // in case of division by 0
     float max_display_luminance = meta.max_display_luminance;
-    float min_display_luminance = 0;
-    float3 clamped = clamp(output_rgb, float3(min_content_luminance), float3(max_content_luminance));
-    float3 clamped_pq = linear_to_pq(clamped);
-    float maxRGB = max3(clamped_pq.x, clamped_pq.y, clamped_pq.z);
-    float maxRGB2 = EETF(
-      maxRGB, max_content_luminance, min_content_luminance, max_display_luminance, min_display_luminance
-    );
-    output_rgb = pq_to_linear(maxRGB2) / pq_to_linear(maxRGB) * clamped;
+    // Black is 0 nits on both sides: a 1-nit floor per channel (as before, "in case of division by 0") lifted black to 1 nit
+    // and greyed dark saturated colours (a dark red's green and blue rose to 1 nit). The division is guarded instead.
+    float3 clamped = clamp(output_rgb, float3(0), float3(max_content_luminance));
+    float maxLinear = max3(clamped.x, clamped.y, clamped.z);
+    if (maxLinear > 0) {
+      float maxRGB = linear_to_pq(maxLinear);
+      float maxRGB2 = EETF(maxRGB, max_content_luminance, 0, max_display_luminance, 0);
+      output_rgb = pq_to_linear(maxRGB2) / maxLinear * clamped;
+    } else {
+      output_rgb = float3(0);
+    }
   }
   output_rgb *= edr_scale;
   if (present_hdr_pq)
