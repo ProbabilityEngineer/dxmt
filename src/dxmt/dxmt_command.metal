@@ -286,16 +286,29 @@ float EETF(float E, float Lw, float Lb, float Lmax, float Lmin, float Lref) {
   float max_lum = (linear_to_pq(Lmax) - pq_Lb) / pqdiff_LwLb;
   E = (E - pq_Lb) / pqdiff_LwLb;
   float KS = 1.5 * max_lum - 0.5;
-  if (Lref > 0 && max_lum < 1)
-    KS = max(KS, (linear_to_pq(min(Lref, 0.9 * Lmax)) - pq_Lb) / pqdiff_LwLb);
+  bool raised = false;
+  if (Lref > 0 && max_lum < 1) {
+    float ref = (linear_to_pq(min(Lref, 0.9 * Lmax)) - pq_Lb) / pqdiff_LwLb;
+    raised = ref > KS;
+    KS = max(KS, ref);
+  }
   float b = min_lum;
   if (E >= KS) {
     float T = (E - KS) /  (1 - KS);
-    float T_2 = T * T;
-    float T_3 = T_2 * T;
-    E = (2 * T_3 - 3 * T_2 + 1) * KS 
-        + (T_3 - 2 * T_2 + T) * (1 - KS)
-        + (- 2 * T_3 + 3 * T_2) * max_lum;
+    if (raised) {
+      // The Hermite below assumes the standard knee; above a raised one it overshoots max_lum and comes back down (a 1000-nit
+      // highlight showed brighter than a 4000-nit star core on a 446-nit display). A rational roll-off instead: slope 1 at the
+      // knee, rising monotonically, reaching max_lum exactly at the content's peak.
+      float s = (1 - KS) / max(max_lum - KS, 1e-6);
+      E = s <= 1 ? KS + (max_lum - KS) * T
+                 : KS + (max_lum - KS) * T * (1 + 1 / (s - 1)) / (T + 1 / (s - 1));
+    } else {
+      float T_2 = T * T;
+      float T_3 = T_2 * T;
+      E = (2 * T_3 - 3 * T_2 + 1) * KS
+          + (T_3 - 2 * T_2 + T) * (1 - KS)
+          + (- 2 * T_3 + 3 * T_2) * max_lum;
+    }
   }
   E = E + b * pow(1 - E, 4);
   return E * pqdiff_LwLb + pq_Lb;
