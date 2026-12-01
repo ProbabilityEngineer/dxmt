@@ -178,6 +178,15 @@ public:
 
     handle_alt_tab_ = Config::getInstance().getOption<bool>("dxgi.handleAltTab", false);
 
+    // dxmt.displaySync: Auto (the default) follows the game's VSync, so a VSync'd present is in display sync (VRR on an
+    // Adaptive-Sync display, ordinary VSync elsewhere) and a present with VSync off shows at once (tearing allowed, the
+    // lowest latency). True or False holds it on or off whatever the game asks.
+    {
+      auto sync = Config::getInstance().getOption<std::string>("dxmt.displaySync", "Auto");
+      for (auto &c : sync) c = std::tolower(static_cast<unsigned char>(c));
+      display_sync_override_ = sync == "true" ? 1 : sync == "false" ? 0 : -1;
+    }
+
     hud.initialize(GetVersionDescriptionText(device_->GetDirectXVersion(), device_->GetFeatureLevel()));
 
     backbuffer_desc_ = D3D11_TEXTURE2D_DESC1 {
@@ -766,6 +775,12 @@ public:
       return hr;
     }
 
+    const bool display_sync = display_sync_override_ >= 0 ? display_sync_override_ == 1 : SyncInterval > 0;
+    if (presenter->changeDisplaySync(display_sync))
+      Logger::info(str::format("Present: display sync ", display_sync ? "on" : "off",
+                               display_sync_override_ >= 0 ? " (held by dxmt.displaySync)" : " (follows VSync)",
+                               ", SyncInterval ", SyncInterval));
+
     double vsync_duration =
         std::max(SyncInterval * 1.0 /
                      (preferred_max_frame_rate ? preferred_max_frame_rate
@@ -1087,6 +1102,7 @@ private:
   dxmt::mutex mutex_;
 
   bool handle_alt_tab_;
+  int display_sync_override_ = -1; // dxmt.displaySync: -1 Auto (follows VSync), 0 off, 1 on
 
   std::conditional<EnableMetalFX, Rc<SpatialScaler>, std::monostate>::type metalfx_scaler;
   std::conditional<EnableMetalFX, Com<D3D11ResourceCommon>, std::monostate>::type upscaled_backbuffer_;
