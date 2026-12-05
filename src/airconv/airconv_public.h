@@ -5,7 +5,10 @@
 #ifndef __AIRCONV_H
 #define __AIRCONV_H
 
-#define AIRCONV_VERSION 32
+// ProbabilityEngineer fork: the shader cache (kDXMTShaderCacheVersion) is keyed by this, so every converter change must move it. The
+// fork's values sit in their own range (0x4544xxxx, upstream's 32 below it) so a stock DXMT's later version can never read the fork's
+// cached shaders or the reverse. 0x45440001: indexed emulated stream output (the SO vertex variant fetches its own index).
+#define AIRCONV_VERSION 0x45440001
 
 #ifdef __cplusplus
 #include <string>
