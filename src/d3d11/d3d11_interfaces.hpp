@@ -38,6 +38,9 @@ typedef enum MTL_FEATURE {
   // reference white (DXMT_PRIVATE_DATA_HDR_REFERENCE_WHITE, a float in nits, set with IDXGIObject::SetPrivateData) that the
   // EETF's knee is never below.
   MTL_FEATURE_PRIVATE_HDR_REFERENCE_WHITE = 0x45440002,
+  // Private: emulated stream output of an indexed draw writes one entry per index, in order, as D3D11 does (it wrote at
+  // each vertex's index value: entries in vertex order, short of the index count, and able to run past the target).
+  MTL_FEATURE_PRIVATE_INDEXED_STREAM_OUTPUT_FIXED = 0x45440003,
 } MTL_FEATURE;
 
 // {464f2dfc-e6b1-4e9d-b853-6d67d84dcef0}: the swapchain's private data holding the content's reference white (float, nits).

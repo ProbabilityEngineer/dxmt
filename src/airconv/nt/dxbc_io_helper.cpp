@@ -399,7 +399,9 @@ IOHelper::PopulateOutputStreamOutput(
   );
   auto slot0_entry = ir.CreateLoad(so_entries_type, ir.CreateConstInBoundsGEP1_32(so_entries_type, so_entries, 0));
   auto slot0 = ir.CreateExtractValue(slot0_entry, {0});
-  auto adjusted_vertex_id = ir.CreateSub(vertex_id, base_vertex);
+  // The sequential position the vertex function computed (dxbc_converter.cpp, indexed stream output); the old expression is
+  // the same value for a non-indexed draw.
+  auto adjusted_vertex_id = io.so_write_index ? io.so_write_index : ir.CreateSub(vertex_id, base_vertex);
   auto output_regs = ir.CreateBitOrPointerCast(io.output.ptr_int4, llvm::PointerType::get(types._int, 0));
   for (unsigned i = 0; i < vertex_so->num_elements; i++) {
     auto &element = vertex_so->elements[i];

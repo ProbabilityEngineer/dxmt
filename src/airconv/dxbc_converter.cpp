@@ -618,6 +618,7 @@ llvm::Error convert_dxbc_vertex_shader(
       });
     }
   }
+  uint32_t so_table_idx = ~0u;
   if (vertex_so) {
     auto bv = func_signature.DefineInput(air::InputBaseVertex{});
     auto vid = func_signature.DefineInput(air::InputVertexID{});
@@ -631,6 +632,7 @@ llvm::Error convert_dxbc_vertex_shader(
       .arg_name = "stream_outputs",
       .raster_order_group = {}
     });
+    so_table_idx = so_table;
     epilogue.Add([=](llvm::Value *value, IOHelper &io) -> llvm::Expected<llvm::Value *> {
       return io.PopulateOutputStreamOutput(value, vertex_so, bv, vid, so_table);
     });
@@ -694,6 +696,57 @@ llvm::Error convert_dxbc_vertex_shader(
   resource_map.instance_id = builder.CreateSub(
     resource_map.instance_id_with_base, resource_map.base_instance_id
   );
+  if (vertex_so) {
+    // ProbabilityEngineer fork (indexed stream output): an indexed draw with emulated stream output is issued as a NON-indexed
+    // draw of its index count (d3d11_context_impl.cpp), and the stream-output table's trailer (the entry after the
+    // kStreamOutputSlots slots, dxmt_context.cpp) carries the index data: the first pointer is the address of the draw's first
+    // index, the second packs the base vertex (low 32 bits) and the index size in bytes (high 32 bits; 0 for a non-indexed
+    // draw). Here the vertex fetches its own index, so the input assembler's vertex id, SV_VertexID and the vertex pulling see
+    // the index value plus the base vertex, while the entry written is the invocation's sequential position, as D3D11 writes.
+    // A non-indexed draw (trailer zero) keeps the old values exactly.
+    auto so_entry_type = types._dxmt_stream_output_buffer_entry;
+    auto so_entries = builder.CreateBitCast(
+        function->getArg(so_table_idx), so_entry_type->getPointerTo((uint32_t)air::AddressSpace::constant)
+    );
+    auto trailer = builder.CreateLoad(so_entry_type, builder.CreateConstInBoundsGEP1_32(so_entry_type, so_entries, 4));
+    auto index_ptr32 = builder.CreateExtractValue(trailer, {0});
+    auto packed = builder.CreatePtrToInt(builder.CreateExtractValue(trailer, {1}), builder.getInt64Ty());
+    auto base = builder.CreateTrunc(packed, types._int);
+    auto index_size = builder.CreateTrunc(builder.CreateLShr(packed, 32), types._int);
+    auto sequential = resource_map.vertex_id;   // the invocation's position: Metal's vertex id less its base
+    auto from_bb = builder.GetInsertBlock();
+    auto indexed_bb = llvm::BasicBlock::Create(context, "so_indexed", function);
+    auto index16_bb = llvm::BasicBlock::Create(context, "so_index16", function);
+    auto index32_bb = llvm::BasicBlock::Create(context, "so_index32", function);
+    auto done_bb = llvm::BasicBlock::Create(context, "so_index_done", function);
+    builder.CreateCondBr(builder.CreateICmpNE(index_size, builder.getInt32(0)), indexed_bb, done_bb);
+    builder.SetInsertPoint(indexed_bb);
+    builder.CreateCondBr(builder.CreateICmpEQ(index_size, builder.getInt32(2)), index16_bb, index32_bb);
+    builder.SetInsertPoint(index16_bb);
+    auto index_ptr16 = builder.CreateBitCast(
+        index_ptr32, builder.getInt16Ty()->getPointerTo((uint32_t)air::AddressSpace::device)
+    );
+    auto value16 = builder.CreateZExt(
+        builder.CreateLoad(builder.getInt16Ty(), builder.CreateGEP(builder.getInt16Ty(), index_ptr16, {sequential})), types._int
+    );
+    builder.CreateBr(done_bb);
+    builder.SetInsertPoint(index32_bb);
+    auto value32 = builder.CreateLoad(types._int, builder.CreateGEP(types._int, index_ptr32, {sequential}));
+    builder.CreateBr(done_bb);
+    builder.SetInsertPoint(done_bb);
+    auto vertex_id_phi = builder.CreatePHI(types._int, 3);
+    vertex_id_phi->addIncoming(sequential, from_bb);
+    vertex_id_phi->addIncoming(value16, index16_bb);
+    vertex_id_phi->addIncoming(value32, index32_bb);
+    auto base_phi = builder.CreatePHI(types._int, 3);
+    base_phi->addIncoming(resource_map.base_vertex_id, from_bb);
+    base_phi->addIncoming(base, index16_bb);
+    base_phi->addIncoming(base, index32_bb);
+    resource_map.vertex_id = vertex_id_phi;
+    resource_map.base_vertex_id = base_phi;
+    resource_map.vertex_id_with_base = builder.CreateAdd(vertex_id_phi, base_phi);
+    resource_map.so_write_index = sequential;
+  }
 
   resource_map.input.ptr_int4 =
     builder.CreateAlloca(llvm::ArrayType::get(types._int4, max_input_register));
