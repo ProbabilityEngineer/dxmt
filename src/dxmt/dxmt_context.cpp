@@ -126,9 +126,22 @@ struct SO_BUFFER_ENTRY {
 
 template <>
 void
-ArgumentEncodingContext::encodeStreamOutputBuffers<PipelineKind::Ordinary>(uint64_t offset) {
+ArgumentEncodingContext::encodeStreamOutputBuffers<PipelineKind::Ordinary>(
+    uint64_t offset, uint64_t index_offset, int32_t base_vertex, uint32_t index_size
+) {
 
   SO_BUFFER_ENTRY *entries = getMappedArgumentBuffer<SO_BUFFER_ENTRY>(offset);
+
+  // The trailer (dxmt_context.hpp): index data for an indexed draw issued as a non-indexed one, else zero.
+  entries[kStreamOutputSlots].buffer_handle = 0;
+  entries[kStreamOutputSlots].counter_handle = 0;
+  if (index_size && ibuf_.ptr()) {
+    auto valid_length = ibuf_->length() > index_offset ? ibuf_->length() - index_offset : 0;
+    auto [ibuf_alloc, ibuf_offset] = access<PipelineStage::Vertex>(ibuf_, index_offset, valid_length, ResourceAccess::Read);
+    entries[kStreamOutputSlots].buffer_handle = ibuf_alloc->gpuAddress() + ibuf_offset + index_offset;
+    entries[kStreamOutputSlots].counter_handle = (uint64_t(index_size) << 32) | uint64_t(uint32_t(base_vertex));
+    makeResident<PipelineStage::Vertex, PipelineKind::Ordinary>(ibuf_.ptr());
+  }
 
   for (unsigned slot = 0; slot < kStreamOutputSlots; slot++) {
     auto &state = so_[slot];
@@ -155,12 +168,12 @@ ArgumentEncodingContext::encodeStreamOutputBuffers<PipelineKind::Ordinary>(uint6
 
 template <>
 void
-ArgumentEncodingContext::encodeStreamOutputBuffers<PipelineKind::Tessellation>(uint64_t offset) {
+ArgumentEncodingContext::encodeStreamOutputBuffers<PipelineKind::Tessellation>(uint64_t offset, uint64_t, int32_t, uint32_t) {
   ERR("unimplemented stream output from tessellation pipeline");
 }
 template <>
 void
-ArgumentEncodingContext::encodeStreamOutputBuffers<PipelineKind::Geometry>(uint64_t offset) {
+ArgumentEncodingContext::encodeStreamOutputBuffers<PipelineKind::Geometry>(uint64_t offset, uint64_t, int32_t, uint32_t) {
   ERR("unimplemented stream output from geometry pipeline");
 }
 

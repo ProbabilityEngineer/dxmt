@@ -193,6 +193,10 @@ struct io_binding_map {
   llvm::Value *base_vertex_id = nullptr;
   llvm::Value *base_instance_id = nullptr;
   llvm::Value *vertex_buffer_table = nullptr;
+  // Emulated vertex stream output: the entry each vertex invocation writes. D3D11 writes one entry per vertex the input
+  // assembler produces, in order (for an indexed draw, one per index), so this is the invocation's sequential position,
+  // never the vertex's index value. Null outside the stream-output variant.
+  llvm::Value *so_write_index = nullptr;
 
   // geometry shader ops
   llvm::Value *mesh = nullptr;

@@ -534,7 +534,11 @@ public:
       const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *arguments,
       uint64_t argument_buffer_offset
   );
-  template <PipelineKind kind> void encodeStreamOutputBuffers(uint64_t offset);
+  // The table is kStreamOutputSlots entries and a trailer (ProbabilityEngineer fork, indexed stream output): for an indexed
+  // draw issued as a non-indexed one, the address of its first index (the bound index buffer at index_offset bytes) and the
+  // base vertex and index size packed (dxbc_converter.cpp reads them); zero for every other draw. index_size 0: no trailer data.
+  template <PipelineKind kind>
+  void encodeStreamOutputBuffers(uint64_t offset, uint64_t index_offset = 0, int32_t base_vertex = 0, uint32_t index_size = 0);
 
   void retainAllocation(Allocation* allocation);
 

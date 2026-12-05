@@ -1323,6 +1323,47 @@ public:
     });
   }
 
+  // ProbabilityEngineer fork (indexed stream output): D3D11 stream output writes one entry per vertex the input assembler
+  // produces, in order; DXMT's emulation writes from the vertex function at the invocation's vertex id, which for an indexed
+  // draw is the index value, so the entries came out in vertex order, short of the index count, and could run past the target.
+  // An indexed draw with emulated stream output is therefore issued as a NON-indexed draw of its index count, and the
+  // stream-output table is re-encoded for it with a trailer naming its indices (the vertex function fetches its own index:
+  // dxbc_converter.cpp). The next draw re-encodes the plain table (the slots are marked dirty). False for every other draw.
+  bool
+  DrawIndexedAsStreamOutput(
+      WMTPrimitiveType Primitive, UINT IndexCount, UINT StartIndexLocation, INT BaseVertexLocation, UINT InstanceCount,
+      UINT StartInstanceLocation
+  ) {
+    if (!state_.ShaderStages[PipelineStage::Geometry].Shader || cmdbuf_state != CommandBufferState::RenderPipelineReady)
+      return false;
+    bool bound = false;
+    for (unsigned i = 0; i < kStreamOutputSlots; i++)
+      bound = bound || state_.StreamOutput.Targets.test_bound(i);
+    if (!bound)
+      return false;
+    const uint32_t index_size = state_.InputAssembler.IndexBufferFormat == DXGI_FORMAT_R32_UINT ? 4 : 2;
+    const uint64_t index_offset = uint64_t(state_.InputAssembler.IndexBufferOffset) + uint64_t(StartIndexLocation) * index_size;
+    auto offset = PreAllocateArgumentBuffer(16 /* size of two pointer */ * (kStreamOutputSlots + 1), 32);
+    EmitST([=](ArgumentEncodingContext &enc) {
+      enc.encodeStreamOutputBuffers<PipelineKind::Ordinary>(offset, index_offset, BaseVertexLocation, index_size);
+    });
+    EmitOP([Primitive, IndexCount, InstanceCount, StartInstanceLocation](ArgumentEncodingContext &enc) {
+      enc.bumpVisibilityResultOffset();
+      enc.resolveRenderPassBarrier();
+      auto &cmd = enc.encodeRenderCommand<wmtcmd_render_draw>();
+      cmd.type = WMTRenderCommandDraw;
+      cmd.primitive_type = Primitive;
+      cmd.vertex_start = 0;
+      cmd.vertex_count = IndexCount;
+      cmd.instance_count = InstanceCount;
+      cmd.base_instance = StartInstanceLocation;
+    });
+    for (unsigned i = 0; i < kStreamOutputSlots; i++)
+      if (state_.StreamOutput.Targets.test_bound(i))
+        state_.StreamOutput.Targets.set_dirty(i);
+    return true;
+  }
+
   void
   STDMETHODCALLTYPE
   DrawIndexed(UINT IndexCount, UINT StartIndexLocation, INT BaseVertexLocation) override {
@@ -1343,6 +1384,8 @@ public:
     if (status == DrawCallStatus::Tessellation) {
       return TessellationDrawIndexed(ControlPointCount, IndexCount, StartIndexLocation, BaseVertexLocation, 1, 0);
     };
+    if (DrawIndexedAsStreamOutput(Primitive, IndexCount, StartIndexLocation, BaseVertexLocation, 1, 0))
+      return;
     auto IndexType =
         state_.InputAssembler.IndexBufferFormat == DXGI_FORMAT_R32_UINT ? WMTIndexTypeUInt32 : WMTIndexTypeUInt16;
     auto IndexBufferOffset =
@@ -1430,6 +1473,10 @@ public:
           StartInstanceLocation
       );
     }
+    if (DrawIndexedAsStreamOutput(
+            Primitive, IndexCountPerInstance, StartIndexLocation, BaseVertexLocation, InstanceCount, StartInstanceLocation
+        ))
+      return;
     auto IndexType =
         state_.InputAssembler.IndexBufferFormat == DXGI_FORMAT_R32_UINT ? WMTIndexTypeUInt32 : WMTIndexTypeUInt16;
     auto IndexBufferOffset =
@@ -5021,7 +5068,8 @@ public:
     if (!state_.StreamOutput.Targets.any_dirty())
       return;
 
-    auto offset = PreAllocateArgumentBuffer(16 /* size of two pointer */ * kStreamOutputSlots, 32);
+    // The slots and the trailer (dxmt_context.hpp: index data for an indexed draw, zero here).
+    auto offset = PreAllocateArgumentBuffer(16 /* size of two pointer */ * (kStreamOutputSlots + 1), 32);
 
     if (cmdbuf_state == CommandBufferState::RenderPipelineReady)
       EmitST([=](ArgumentEncodingContext &enc) { enc.encodeStreamOutputBuffers<PipelineKind::Ordinary>(offset); });
@@ -5410,7 +5458,8 @@ public:
       return S_OK;
     }
     case MTL_FEATURE_PRIVATE_PARTIAL_WRITEMASK_DISCARD_FIXED:
-    case MTL_FEATURE_PRIVATE_HDR_REFERENCE_WHITE: {
+    case MTL_FEATURE_PRIVATE_HDR_REFERENCE_WHITE:
+    case MTL_FEATURE_PRIVATE_INDEXED_STREAM_OUTPUT_FIXED: {
       if (FeatureSupportDataSize != sizeof(BOOL))
         return E_INVALIDARG;
       *reinterpret_cast<BOOL *>(pFeatureSupportData) = TRUE;
