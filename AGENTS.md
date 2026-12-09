@@ -21,6 +21,66 @@ This prohibition applies on every branch and in every worktree, not just
 fork does not authorize upstream publication. Keep this policy when creating
 or updating branches; do not remove it to bypass the restriction.
 
+## The elite-mac branch: where the changes are
+
+`elite-mac` is DXMT `main` plus fixes for Elite Dangerous under CrossOver,
+built for ED Unofficial Patch for Mac (`~/git/ports/ED-UP-Mac`). That
+project's `docs/introduction.md` has the contract between the two: each
+private feature, and what ED-UP does on stock DXMT. List the fork's own
+commits with `git log upstream/main..elite-mac`.
+
+- **The contract with ED-UP** is `src/d3d11/d3d11_interfaces.hpp`:
+  - private features answered by `CheckFeatureSupport`
+    (`MTL_FEATURE_PRIVATE_*`, numbers `0x4544xxxx`), in
+    `d3d11_context_impl.cpp`;
+  - private swapchain data (`DXMT_PRIVATE_DATA_*` GUIDs), read in
+    `d3d11_swapchain.cpp`.
+  
+  ED-UP keeps its own copy in `src/d3d11/metal_fx_engine.h`: change both
+  together, and add a feature for every fix ED-UP works around.
+- **Write masks with discard:** the shader converter, `src/airconv/`
+  (`dxbc_converter.cpp`, `dxbc_io_helper.cpp`), plus the pipeline key in
+  `src/d3d11/d3d11_pipeline*.{hpp,cpp}`.
+- **Indexed stream output:** `src/airconv/dxbc_converter.cpp`,
+  `src/airconv/nt/dxbc_io_helper.cpp`, `src/dxmt/dxmt_context.*`,
+  `d3d11_context_impl.cpp`.
+- **Any change to the converter's output must move `AIRCONV_VERSION`**
+  (`src/airconv/airconv_public.h`; the fork's values are `0x4544xxxx`). The
+  on-disk shader cache is keyed by it alone, so a game with an old cache
+  keeps the old shaders otherwise.
+- **MetalFX scalers:** freeing idle ones is in `d3d11_context_impl.cpp`.
+- **HDR presentation:**
+  - `src/dxmt/dxmt_command.metal` (`fs_present_quad`): PQ to nits, BT.2408
+    EETF, EDR headroom, back to PQ;
+  - `src/dxmt/dxmt_presenter.*`: the layer's colour space and EDR flag, set
+    when the present pipeline is rebuilt;
+  - `src/d3d11/d3d11_swapchain.cpp`: metadata and the reference white.
+- **VRR and the present log:** `dxmt_presenter.*`, `d3d11_swapchain.cpp`,
+  and `src/winemetal/unix/winemetal_unix.c` (`DXMT_PRESENT_LOG`).
+- **winemetal Unix calls are numbered by position.** A new call goes at the
+  end of **both** tables in `src/winemetal/unix/winemetal_unix.c` (64-bit and
+  wow64), and its thunk in `winemetal_thunks.c` uses that number.
+
+**Building.** There are two builds, both from a clean commit (`strip=true`
+installs the stripped files that releases ship). Copy the options from an
+existing `build/*/meson-logs/meson-log.txt`.
+
+- **arm64ec** (Apple silicon):
+  - cross file `build-arm64ec.txt`;
+  - LLVM `toolchains/llvm-darwin-arm64`;
+  - Wine `~/Library/Developer/Toolchains/wine-prefix/usr/local`;
+  - compilers from `~/Library/Developer/Toolchains/llvm-mingw/bin` on `PATH`.
+- **x64:**
+  - cross file `build-win64.txt`;
+  - LLVM `toolchains/llvm-darwin`;
+  - Wine `toolchains/wine`.
+
+Both builds take `-Dbuildtype=release -Denable_nvapi=true
+-Denable_nvngx=true -Denable_d3d12=true -Dstrip=true` and
+`-Dprefix=build/<name>-install-<arch>`, then `meson install`. CrossOver
+Preview's `lib/dxmt` takes the install trees' `aarch64-*` and `x86_64-*`
+folders. Leave out `d3d12.dll` and `*.dll.a`.
+
 ## Entire
 
 Entire is enabled. Keep session/checkpoint uploads disabled unless the owner
