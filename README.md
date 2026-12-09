@@ -14,8 +14,15 @@
 > - **MetalFX temporal scalers** that have gone idle are freed when a new one
 >   is made (stock DXMT keeps every scaler, so memory grows with each new
 >   render size).
-> - The write-mask fix is **reported** as a private feature, so ED Unofficial
->   Patch for Mac can switch its own workaround off.
+> - **HDR:** the game's HDR10 metadata (`SetHDRMetaData`) reaches the
+>   present shader's tone mapping (stock DXMT drops it); black stays black;
+>   and a reference white from the game keeps the tone curve's knee at or
+>   above it, with a smooth roll-off above the knee.
+> - **Stream output of indexed draws** writes one entry per index, in draw
+>   order (stock DXMT writes each vertex at its index value). ED Unofficial
+>   Patch for Mac uses it for held weapons' motion.
+> - Each fix is **reported** as a private feature, so ED Unofficial Patch
+>   for Mac can switch its own workaround off.
 > - **Variable refresh rate (VRR):** with the game's VSync on, frames are
 >   presented in step with the display, so an Adaptive-Sync or ProMotion
 >   display varies its refresh rate with the frame rate (stock DXMT never
