@@ -210,7 +210,7 @@ public:
       backbuffer_desc_.BindFlags |= D3D11_BIND_UNORDERED_ACCESS;
 
     // FIXME: check HRESULT!
-    ResizeBuffers(0, desc_.Width, desc_.Height, DXGI_FORMAT_UNKNOWN, desc_.Flags);
+    ResizeBuffersBase(0, desc_.Width, desc_.Height, DXGI_FORMAT_UNKNOWN, desc_.Flags);
     if (!fullscreen_desc_.Windowed)
       EnterFullscreenMode(nullptr);
   };
@@ -257,7 +257,7 @@ public:
   HRESULT
   STDMETHODCALLTYPE
   Present(UINT sync_interval, UINT flags) final {
-    return Present1(sync_interval, flags, nullptr);
+    return PresentBase(sync_interval, flags, nullptr);
   };
 
   HRESULT
@@ -485,11 +485,8 @@ public:
     return S_OK;
   };
 
-  DXMT_HOTPATCHABLE
   HRESULT
-  STDMETHODCALLTYPE
-  ResizeBuffers(UINT BufferCount, UINT Width, UINT Height, DXGI_FORMAT Format,
-                UINT flags) final {
+  ResizeBuffersBase(UINT BufferCount, UINT Width, UINT Height, DXGI_FORMAT Format, UINT Flags) {
     /* BufferCount ignored */
     if (Width == 0 || Height == 0) {
       wsi::getWindowSize(hWnd, &desc_.Width, &desc_.Height);
@@ -547,6 +544,14 @@ public:
 
     return S_OK;
   };
+
+  DXMT_HOTPATCHABLE
+  HRESULT
+  STDMETHODCALLTYPE
+  ResizeBuffers(UINT BufferCount, UINT Width, UINT Height, DXGI_FORMAT Format,
+                UINT Flags) final {
+    return ResizeBuffersBase(BufferCount, Width, Height, Format, Flags);
+  }
 
   DXMT_HOTPATCHABLE
   HRESULT
@@ -746,8 +751,12 @@ public:
   DXMT_HOTPATCHABLE
   HRESULT
   STDMETHODCALLTYPE
-  Present1(UINT SyncInterval, UINT PresentFlags,
-           const DXGI_PRESENT_PARAMETERS *pPresentParameters) final {
+  Present1(UINT SyncInterval, UINT PresentFlags, const DXGI_PRESENT_PARAMETERS *pPresentParameters) final {
+    return PresentBase(SyncInterval, PresentFlags, pPresentParameters);
+  }
+
+  HRESULT
+  PresentBase(UINT SyncInterval, UINT PresentFlags, const DXGI_PRESENT_PARAMETERS *pPresentParameters) {
     if (SyncInterval > 4)
       return DXGI_ERROR_INVALID_CALL;
 
@@ -1050,7 +1059,7 @@ public:
                          const UINT *pCreationNodeMask,
                          IUnknown *const *ppPresentQueue) override {
     WARN("DXGISwapChain3::ResizeBuffers1: ignoring d3d12 related parameters");
-    return ResizeBuffers(BufferCount, Width, Height, Format, SwapChainFlags);
+    return ResizeBuffersBase(BufferCount, Width, Height, Format, SwapChainFlags);
   }
 
   HRESULT STDMETHODCALLTYPE
