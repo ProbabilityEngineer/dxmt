@@ -234,14 +234,21 @@ public:
       WMT::Device device, WMT::CommandBuffer cmdbuf, uint64_t num_samples, TimestampQueryList &&queries
   ) :
       queries_(std::move(queries)),
-      num_samples_(num_samples) {
+      num_samples_(num_samples),
+      cmdbuf_(cmdbuf) {
     sample_buffer_ = device.newCounterSampleBuffer(num_samples, true);
   }
 
   ~TimestampReadbackSBuf() {
     // TODO: small_vector opt
     std::vector<uint64_t> results(num_samples_);
-    sample_buffer_.resolveCounterRange(0, num_samples_, results.data(), num_samples_ * sizeof(uint64_t));
+    if (sample_buffer_) {
+      sample_buffer_.resolveCounterRange(0, num_samples_, results.data(), num_samples_ * sizeof(uint64_t));
+    } else {
+      thread_local uint64_t latest_ts_on_finish_thread = 0;
+      latest_ts_on_finish_thread = std::max(cmdbuf_.gpuEndTime(), latest_ts_on_finish_thread);
+      std::fill(results.begin(), results.end(), latest_ts_on_finish_thread);
+    }
     for (const auto &[query, sample_index] : queries_) {
       query->issue(results[sample_index]);
     }
@@ -259,6 +266,7 @@ private:
   TimestampQueryList queries_;
   WMT::Reference<WMT::CounterSampleBuffer> sample_buffer_;
   uint64_t num_samples_;
+  WMT::CommandBuffer cmdbuf_;
 };
 
 class TimestampReadbackCBuf {
@@ -303,7 +311,7 @@ private:
 };
 
 // compile-time: choose a timestamp impl: SBuf (sample buffer) or CBuf (command buffer `gpuEndTime`)
-using TimestampReadback = TimestampReadbackCBuf;
+using TimestampReadback = TimestampReadbackSBuf;
 
 class TimestampQueryState {
 public:
